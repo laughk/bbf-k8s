@@ -168,4 +168,157 @@ Events:
 - StrategyType は更新の方法を指定するもの
 - RollingUpdateStrategy はRollingUpdate 時の挙動を指定するもの
 
+StrategyType を Resource にしてみる。と言ってもサンプルのYAMLが用意されていたためそれを使う
 
+```console
+$ k apply --filename ~/ghq/github.com/aoi1/bbf-kubernetes/chapter-06/deployment-recreate.yaml --namespace default
+deployment.apps/nginx-deployment configured
+```
+
+pod が作成されていることを確認
+
+```console
+$ k get pod --namespace default
+NAME                                READY   STATUS    RESTARTS   AGE
+nginx-deployment-58556b4d6b-6w88g   1/1     Running   0          17s
+nginx-deployment-58556b4d6b-77fg4   1/1     Running   0          17s
+nginx-deployment-58556b4d6b-7tw5c   1/1     Running   0          17s
+nginx-deployment-58556b4d6b-fnrws   1/1     Running   0          17s
+nginx-deployment-58556b4d6b-gwqxs   1/1     Running   0          17s
+nginx-deployment-58556b4d6b-m4qhj   1/1     Running   0          17s
+nginx-deployment-58556b4d6b-pjs54   1/1     Running   0          17s
+nginx-deployment-58556b4d6b-v8cdd   1/1     Running   0          17s
+nginx-deployment-58556b4d6b-wjv2d   1/1     Running   0          17s
+nginx-deployment-58556b4d6b-zprpz   1/1     Running   0          17s
+```
+
+recreate してみる。サンプルマニュフェストをコピーして編集する
+
+```console
+$ cp ~/ghq/github.com/aoi1/bbf-kubernetes/chapter-06/deployment-recreate.yaml .
+'/home/kei/ghq/github.com/aoi1/bbf-kubernetes/chapter-06/deployment-recreate.yaml' -> './deployment-recreate.yaml'
+
+$ nvim deployment-recreate.yaml
+```
+
+差分
+
+```diff
+$ diff -u ~/ghq/github.com/aoi1/bbf-kubernetes/chapter-06/deployment-recreate.yaml deployment-recreate.yaml
+--- /home/kei/ghq/github.com/aoi1/bbf-kubernetes/chapter-06/deployment-recreate.yaml    2026-11-08 15:14:55.766573555 +0900
++++ deployment-recreate.yaml    2026-11-15 17:16:43.325958898 +0900
+@@ -18,7 +18,7 @@
+     spec:
+       containers:
+       - name: nginx
+-        image: nginx:1.24.0
++        image: nginx:1.25.3
+         ports:
+         - containerPort: 80
+         lifecycle:
+```
+
+apply してみる
+
+```console
+$ k apply --filename deployment-recreate.yaml --namespace default
+deployment.apps/nginx-deployment configured
+```
+
+watch の様子
+
+![demo.gif](demo.gif)
+
+
+recreate 時の挙動メモ
+
+- Recreate は同時にすべてのPodを再生成するので、更新が完了する速度は早い
+- ただし、一時的にすべてのPodが同時に削除されるため、アプリケーションの停止が発生する
+
+
+一旦掃除する
+
+```console
+$ k delete --filename deployment-recreate.yaml --namespace default
+deployment.apps "nginx-deployment" deleted from default namespace
+```
+
+---
+
+
+今度は Rolling Update をやってみる。サンプルコードを使って apply 
+
+```console
+$ k apply --filename ~/ghq/github.com/aoi1/bbf-kubernetes/chapter-06/deployment-rollingupdate.yaml --namespace default
+deployment.apps/nginx-deployment created
+
+$ k get pod --namespace default
+NAME                                READY   STATUS    RESTARTS   AGE
+nginx-deployment-58556b4d6b-5tlvb   1/1     Running   0          31s
+nginx-deployment-58556b4d6b-6cjzx   1/1     Running   0          31s
+nginx-deployment-58556b4d6b-72nmn   1/1     Running   0          31s
+nginx-deployment-58556b4d6b-7dqvq   1/1     Running   0          31s
+nginx-deployment-58556b4d6b-bcb8t   1/1     Running   0          31s
+nginx-deployment-58556b4d6b-d8j54   1/1     Running   0          31s
+nginx-deployment-58556b4d6b-j7526   1/1     Running   0          31s
+nginx-deployment-58556b4d6b-p9xhr   1/1     Running   0          31s
+nginx-deployment-58556b4d6b-png7g   1/1     Running   0          31s
+nginx-deployment-58556b4d6b-sbz27   1/1     Running   0          31s
+```
+
+max surge が 100% になっていることを確認
+
+```console
+$ k get deployments nginx-deployment -o=jsonpath='{.spec.strategy}'
+{"rollingUpdate":{"maxSurge":"100%","maxUnavailable":"25%"},"type":"RollingUpdate"}
+```
+
+image タグの更新を行い、Rolling Updateを試す
+
+```console
+$ cp ~/ghq/github.com/aoi1/bbf-kubernetes/chapter-06/deployment-rollingupdate.yaml .
+'/home/kei/ghq/github.com/aoi1/bbf-kubernetes/chapter-06/deployment-rollingupdate.yaml' -> './deployment-rollingupdate.yaml'
+
+$ nvim deployment-rollingupdate.yaml
+```
+
+差分
+
+
+```diff
+$ diff -u  ~/ghq/github.com/aoi1/bbf-kubernetes/chapter-06/deployment-rollingupdate.yaml deployment-rollingupdate.yaml
+--- /home/kei/ghq/github.com/aoi1/bbf-kubernetes/chapter-06/deployment-rollingupdate.yaml       2026-11-08 15:14:55.766573555 +0900
++++ deployment-rollingupdate.yaml       2026-11-15 17:27:43.550209465 +0900
+@@ -21,7 +21,7 @@
+     spec:
+       containers:
+       - name: nginx
+-        image: nginx:1.24.0
++        image: nginx:1.25.3
+         ports:
+         - containerPort: 80
+         lifecycle:
+```
+
+apply 
+
+```console
+$ k apply --filename deployment-rollingupdate.yaml
+deployment.apps/nginx-deployment configured
+```
+
+pod入れ替えの様子
+
+![demo2.gif](demo2.gif)
+
+- 途中Podの数が倍になっている
+- max surge 100% は Pod の更新が一番早い
+- ただし、必要なリソースが倍になるので使う場合はリソースキャパシティやコストに注意
+
+
+最後に掃除しておく
+
+```console
+$ k delete --filename deployment-rollingupdate.yaml --namespace default
+deployment.apps "nginx-deployment" deleted from default namespace
+```
